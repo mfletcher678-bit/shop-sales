@@ -135,7 +135,7 @@
     background: var(--navy); color: #fff; font: inherit; font-weight: 600;
   }
   .error { color: var(--danger); margin-top: 12px; min-height: 1.4em; }
-  .modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 12px; }
+  .modes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 12px; }
   .modes button {
     border: none; border-radius: 10px; padding: 10px 0; font: inherit; font-weight: 600;
     background: var(--card); color: var(--ink);
@@ -190,6 +190,7 @@
   <div class="shops" id="shops" hidden></div>
   <div class="modes" id="modes">
     <button data-mode="day" class="on">Day</button>
+    <button data-mode="week">Week</button>
     <button data-mode="range">Range</button>
     <button data-mode="month">Month</button>
     <button data-mode="year">Year</button>
@@ -199,6 +200,11 @@
     <button id="prevDay" aria-label="Previous day">‹</button>
     <div class="label"><span id="dayLabel"></span><input type="date" id="dayPick" aria-label="Pick a day"></div>
     <button id="nextDay" aria-label="Next day">›</button>
+  </div>
+  <div class="daynav" id="weekControls" hidden>
+    <button id="prevWeek" aria-label="Previous week">‹</button>
+    <div class="label"><span id="weekLabel"></span><input type="date" id="weekPick" aria-label="Pick a day in the week"></div>
+    <button id="nextWeek" aria-label="Next week">›</button>
   </div>
   <div class="card controls" id="rangeControls" hidden>
     <label>From <input type="date" id="rangeFrom"></label>
@@ -685,6 +691,9 @@
   const shortMonth = new Intl.DateTimeFormat("en-GB", { month: "short" });
   let month = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
   let year = new Date().getFullYear();
+  // Weeks run Monday to Sunday.
+  const mondayOf = (d) => addDays(startOfDay(d), -((d.getDay() + 6) % 7));
+  let week = mondayOf(new Date());
   $("rangeFrom").value = isoDate(addDays(startOfDay(new Date()), -6));
   $("rangeTo").value = isoDate(startOfDay(new Date()));
 
@@ -694,6 +703,7 @@
       if (to < from) [from, to] = [to, from];
       return { from, to: addDays(to, 1) };
     }
+    if (mode === "week") return { from: week, to: addDays(week, 7) };
     if (mode === "month") return { from: month, to: new Date(month.getFullYear(), month.getMonth() + 1, 1) };
     return { from: new Date(year, 0, 1), to: new Date(year + 1, 0, 1) };
   }
@@ -761,6 +771,12 @@
     $("monthPick").value = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}`;
     $("nextMonth").disabled = new Date(month.getFullYear(), month.getMonth() + 1, 1) > new Date();
     $("yearLabel").textContent = year;
+    const thisWeek = mondayOf(new Date());
+    $("weekLabel").textContent = sameDay(week, thisWeek) ? "This week"
+      : sameDay(week, addDays(thisWeek, -7)) ? "Last week"
+      : `Week of ${shortDay.format(week)}`;
+    $("weekPick").value = isoDate(week);
+    $("nextWeek").disabled = week >= thisWeek;
     $("nextYear").disabled = year >= new Date().getFullYear();
     try {
       const [cur, before] = await Promise.all([totals(bounds), totals(prev)]);
@@ -781,8 +797,10 @@
     $("pNoSales").textContent = t.no_sales;
     renderByShop("pByShop", t.byShop ?? new Map());
 
-    const vs = (mode === "month" ? monthName.format(prev.from) : mode === "year" ? String(year - 1) : "the period before")
-      + (prev.partial && mode !== "range" ? " by the same date" : "");
+    const vs = (mode === "month" ? monthName.format(prev.from) : mode === "year" ? String(year - 1)
+      : mode === "week" ? (sameDay(bounds.from, mondayOf(new Date())) ? "last week" : `the week of ${shortDay.format(prev.from)}`)
+      : "the period before")
+      + (prev.partial && mode !== "range" ? (mode === "week" ? " by this time" : " by the same date") : "");
     const diff = t.takings - before.takings;
     const compare = $("pCompare");
     compare.className = "compare " + (before.takings === 0 && t.takings === 0 ? "muted" : diff >= 0 ? "up" : "down");
@@ -804,7 +822,8 @@
     } else {
       const got = new Map(t.by_day.map((d) => [d.day, d.takings]));
       for (let d = bounds.from; d < bounds.to; d = addDays(d, 1)) {
-        buckets.push({ date: d, label: String(d.getDate()), name: shortDay.format(d), pence: got.get(isoDate(d)) || 0 });
+        const label = mode === "week" ? shortDay.format(d).slice(0, 3) : String(d.getDate());
+        buckets.push({ date: d, label, name: shortDay.format(d), pence: got.get(isoDate(d)) || 0 });
       }
     }
     $("pChartTitle").textContent = byMonth ? "Month by month" : "Day by day";
@@ -844,6 +863,7 @@
     for (const b of $("modes").querySelectorAll("button")) b.classList.toggle("on", b.dataset.mode === mode);
     $("dayControls").hidden = mode !== "day";
     $("dayView").hidden = mode !== "day";
+    $("weekControls").hidden = mode !== "week";
     $("rangeControls").hidden = mode !== "range";
     $("monthControls").hidden = mode !== "month";
     $("yearControls").hidden = mode !== "year";
@@ -856,6 +876,9 @@
   $("prevMonth").onclick = () => { month = new Date(month.getFullYear(), month.getMonth() - 1, 1); loadPeriod(); };
   $("nextMonth").onclick = () => { month = new Date(month.getFullYear(), month.getMonth() + 1, 1); loadPeriod(); };
   $("monthPick").onchange = () => { if ($("monthPick").value) { month = parseDate($("monthPick").value); loadPeriod(); } };
+  $("prevWeek").onclick = () => { week = addDays(week, -7); loadPeriod(); };
+  $("nextWeek").onclick = () => { week = addDays(week, 7); loadPeriod(); };
+  $("weekPick").onchange = () => { if ($("weekPick").value) { week = mondayOf(parseDate($("weekPick").value)); loadPeriod(); } };
   $("prevYear").onclick = () => { year -= 1; loadPeriod(); };
   $("nextYear").onclick = () => { year += 1; loadPeriod(); };
 
