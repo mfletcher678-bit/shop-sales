@@ -141,8 +141,10 @@
     background: var(--card); color: var(--ink);
   }
   .modes button.on { background: var(--navy); color: #fff; }
-  /* Owner logins see several shops: pick one, or all of them added together. */
+  /* Owner logins see several shops: pick a company's shops added together, or one shop.
+     Companies are never added to each other. */
   .shops { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 8px; scrollbar-width: none; }
+  .shops .gap { flex: none; width: 1px; margin: 4px 4px; background: var(--line); }
   .shops::-webkit-scrollbar { display: none; }
   .shops button {
     flex: none; border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font: inherit;
@@ -219,6 +221,10 @@
       <div class="total" id="pTotal">£0.00</div>
       <div class="compare muted" id="pCompare"></div>
     </div>
+    <div class="card" id="pByShopCard" hidden>
+      <h2>Each shop</h2>
+      <div id="pByShop"></div>
+    </div>
     <div class="stats">
       <div class="card"><div class="stat-label">Cash</div><div class="stat-value" id="pCash">£0.00</div></div>
       <div class="card"><div class="stat-label">Card</div><div class="stat-value" id="pCard">£0.00</div></div>
@@ -246,6 +252,10 @@
     <div class="stat-label">Takings</div>
     <div class="total" id="total">£0.00</div>
     <div class="compare muted" id="compare"></div>
+  </div>
+  <div class="card" id="byShopCard" hidden>
+    <h2>Each shop</h2>
+    <div id="byShop"></div>
   </div>
 
   <div class="stats">
@@ -317,14 +327,17 @@
     $("signOut").hidden = which !== "app";
   }
 
-  // The shop being looked at; null = every shop this login can see, added together.
-  let shop = null;
-  const forShop = (query) => (shop ? query.eq("shop_id", shop) : query);
+  // The shops being looked at: one shop, or one company's shops added together (never two
+  // companies at once). null = no filter, for a login that only sees its own shop.
+  let shopIds = null;
+  const forShop = (query) => (!shopIds ? query
+    : shopIds.length === 1 ? query.eq("shop_id", shopIds[0])
+    : query.in("shop_id", shopIds));
 
   async function fetchSales(from, to) {
     const { data, error } = await forShop(db
       .from("sales")
-      .select("id, sold_at, total_pence, method, cash_pence, card_pence, refund_reason, voided, shops(name), sale_lines(line_no, department, amount_pence, description, quantity)"))
+      .select("id, shop_id, sold_at, total_pence, method, cash_pence, card_pence, refund_reason, voided, shops(name), sale_lines(line_no, department, amount_pence, description, quantity)"))
       .gte("sold_at", from.toISOString())
       .lt("sold_at", to.toISOString())
       .order("sold_at", { ascending: false });
@@ -426,10 +439,27 @@
       : diff === 0 ? `Same as ${lastWeek}`
       : `${pounds(Math.abs(diff))} ${diff > 0 ? "up on" : "down on"} ${lastWeek} (${pounds(weekAgo)})`;
 
+    const byShop = new Map();
+    for (const s of counted) byShop.set(s.shop_id, (byShop.get(s.shop_id) || 0) + s.total_pence);
+    renderByShop("byShop", byShop);
+
     renderClose(closes);
     renderDepartments(counted);
     renderHours(counted);
     renderActivity(sales, events);
+  }
+
+  // Under a company's total: what each of its shops took. Tap a shop to look at it alone.
+  function renderByShop(id, takingsById) {
+    const card = $(id + "Card");
+    card.hidden = !shopIds || shopIds.length < 2;
+    if (card.hidden) return;
+    $(id).innerHTML = shopIds
+      .map((sid) => ({ sid, name: shortName(shopNamesById.get(sid) ?? ""), pence: takingsById.get(sid) || 0 }))
+      .sort((a, b) => b.pence - a.pence)
+      .map((r) => `<div class="period-row" data-shop="${r.sid}"><span>${escapeHtml(r.name)}</span><span>${pounds(r.pence)}</span></div>`)
+      .join("");
+    for (const row of $(id).querySelectorAll(".period-row")) row.onclick = () => chooseShops(row.dataset.shop);
   }
 
   function verdict(diff) {
@@ -558,42 +588,66 @@
   }
 
   // The header names the shop this login can see (each login only sees its own shops). A login
-  // that sees several gets a row of shop buttons: "All shops" adds them together, or pick one.
+  // that sees several gets a row of buttons, grouped by company (shops.company): a company's
+  // shops added together, then each of its shops. Fletchers Cobblers LTD and Emily's Newland
+  // Shoe Repairs are separate businesses, so there is no button that adds every shop together.
   // The choice is remembered on this phone.
   const shortName = (name) => name.replace(/^Fletchers Cobblers\s*-\s*/i, "");
+  const COMPANIES = {
+    fletchers_ltd: { label: "All Ltd shops", title: "Fletchers Cobblers LTD" },
+    newland: { label: "All Newland shops", title: "Newland Shoe Repairs" },
+  };
+  let shopNamesById = new Map();
+  let shopChoices = [];
+
+  function chooseShops(key) {
+    const chosen = shopChoices.find((c) => c.key === key) ?? shopChoices[0];
+    shopIds = chosen.ids;
+    try { localStorage.setItem("salesShop", chosen.key); } catch {}
+    $("shopName").textContent = chosen.title;
+    document.title = chosen.title;
+    for (const b of $("shops").querySelectorAll("button")) b.classList.toggle("on", b.dataset.key === chosen.key);
+    if (!$("app").hidden) { if (mode === "day") load(); else loadPeriod(); }
+  }
+
   async function loadShops() {
-    const { data } = await db.from("shops").select("id, name").order("name");
+    const { data } = await db.from("shops").select("id, name, company").order("name");
     const shops = data ?? [];
+    shopNamesById = new Map(shops.map((s) => [s.id, s.name]));
     const row = $("shops");
     row.hidden = shops.length < 2;
     if (shops.length < 2) {
-      shop = null;
+      shopIds = null;
       if (shops.length === 1) {
         $("shopName").textContent = shops[0].name;
         document.title = shops[0].name;
       }
       return;
     }
-    const saved = localStorage.getItem("salesShop");
-    shop = shops.some((s) => s.id === saved) ? saved : null;
-    const choices = [{ id: null, label: "All shops", title: "All shops" },
-      ...shops.map((s) => ({ id: s.id, label: shortName(s.name), title: s.name }))];
-    const pick = () => {
-      const chosen = choices.find((c) => c.id === shop);
-      $("shopName").textContent = chosen.title;
-      document.title = chosen.title;
-      for (const b of row.querySelectorAll("button")) b.classList.toggle("on", (b.dataset.shop || null) === shop);
-    };
-    row.innerHTML = choices.map((c) => `<button data-shop="${c.id ?? ""}">${escapeHtml(c.label)}</button>`).join("");
-    for (const b of row.querySelectorAll("button")) {
-      b.onclick = () => {
-        shop = b.dataset.shop || null;
-        if (shop) localStorage.setItem("salesShop", shop); else localStorage.removeItem("salesShop");
-        pick();
-        if (mode === "day") load(); else loadPeriod();
-      };
+    const byCompany = new Map();
+    for (const s of shops) {
+      const company = s.company ?? "";
+      if (!byCompany.has(company)) byCompany.set(company, []);
+      byCompany.get(company).push(s);
     }
-    pick();
+    // Biggest company first (the Ltd), so it's what opens when nothing has been picked yet.
+    const companies = [...byCompany].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
+    shopChoices = [];
+    const html = [];
+    for (const [company, list] of companies) {
+      if (html.length) html.push(`<span class="gap"></span>`);
+      const add = (c) => { shopChoices.push(c); html.push(`<button data-key="${escapeHtml(c.key)}">${escapeHtml(c.label)}</button>`); };
+      if (list.length > 1) {
+        const names = COMPANIES[company] ?? { label: `All ${company}`, title: company };
+        add({ key: `company:${company}`, ids: list.map((s) => s.id), label: names.label, title: names.title });
+      }
+      for (const s of list) add({ key: s.id, ids: [s.id], label: shortName(s.name), title: s.name });
+    }
+    row.innerHTML = html.join("");
+    for (const b of row.querySelectorAll("button")) b.onclick = () => chooseShops(b.dataset.key);
+    let saved = null;
+    try { saved = localStorage.getItem("salesShop"); } catch {}
+    chooseShops(saved);
   }
 
   async function startApp() {
@@ -658,12 +712,39 @@
     return sameDay(from, last) ? longDay.format(from) : `${shortDay.format(from)} – ${shortDay.format(last)}`;
   }
 
-  async function totals({ from, to }) {
+  async function totalsFor({ from, to }, shopId) {
     const args = { p_from: from.toISOString(), p_to: to.toISOString() };
-    if (shop) args.p_shop = shop;
+    if (shopId) args.p_shop = shopId;
     const { data, error } = await db.rpc("sales_totals", args);
     if (error) throw error;
     return data;
+  }
+
+  // A company's totals: each of its shops from the database, added together here.
+  // .byShop keeps each shop's takings for the "Each shop" list.
+  async function totals(bounds) {
+    if (!shopIds) return totalsFor(bounds, null);
+    const each = await Promise.all(shopIds.map((id) => totalsFor(bounds, id)));
+    const t = addTotals(each);
+    t.byShop = new Map(shopIds.map((id, i) => [id, each[i].takings]));
+    return t;
+  }
+
+  function addTotals(list) {
+    if (list.length === 1) return list[0];
+    const t = {};
+    for (const k of ["takings", "sales", "refunds", "cash", "card", "sale_count", "refund_count", "voided_count", "paid_out", "no_sales"]) {
+      t[k] = list.reduce((sum, x) => sum + Number(x[k] || 0), 0);
+    }
+    const merge = (field, key, value) => {
+      const m = new Map();
+      for (const x of list) for (const r of x[field] ?? []) m.set(r[key], (m.get(r[key]) || 0) + Number(r[value]));
+      return [...m].map(([k, v]) => ({ [key]: k, [value]: v }));
+    };
+    t.departments = merge("departments", "department", "pence").sort((a, b) => b.pence - a.pence);
+    t.by_day = merge("by_day", "day", "takings").sort((a, b) => a.day.localeCompare(b.day));
+    t.by_month = merge("by_month", "month", "takings").sort((a, b) => a.month.localeCompare(b.month));
+    return t;
   }
 
   async function loadPeriod() {
@@ -698,6 +779,7 @@
     $("pRefunds").textContent = pounds(t.refunds);
     $("pPaidOut").textContent = pounds(t.paid_out);
     $("pNoSales").textContent = t.no_sales;
+    renderByShop("pByShop", t.byShop ?? new Map());
 
     const vs = (mode === "month" ? monthName.format(prev.from) : mode === "year" ? String(year - 1) : "the period before")
       + (prev.partial && mode !== "range" ? " by the same date" : "");
