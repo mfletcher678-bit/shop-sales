@@ -564,7 +564,7 @@ function renderRota() {
     const short = closuresInWeek(S.week) > 0 && p.days_per_week > 0;
     const wd = workingDays(p, S.week);
     const booked = S.shifts.filter((x) => x.person_id === p.id && x.day >= S.week && x.day <= end).length;
-    html += `<tr class="${S.me && p.id === S.me.id ? "me" : ""}"><td class="name">${esc(p.name)}${p.days_per_week ? `<small>${short ? `${wd} day${wd === 1 ? "" : "s"} this week` : `${num(p.days_per_week)} days`}</small>` : ""}${admin && short && booked > wd ? `<span class="chip clash">${booked} on</span>` : ""}</td>`;
+    html += `<tr class="${S.me && p.id === S.me.id ? "me" : ""}"><td class="name">${esc(p.name)}${admin && short && booked > wd ? `<span class="chip clash">${booked} on</span>` : ""}</td>`;
     for (const d of days) {
       const c = closureOn(d);
       if (c) { html += `<td class="cell closed">${esc(c.name)}</td>`; continue; }
