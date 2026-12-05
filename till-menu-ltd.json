@@ -1,5 +1,5 @@
 {
- "generated": "2026-11-06T15:32:18+00:00",
+ "generated": "2026-12-05T10:27:09+00:00",
  "departments": [
   {
    "group": "Shoe Repair",
@@ -1657,15 +1657,43 @@
      "group": "Engraving",
      "nodes": [
       {
-       "item": "Flat objects",
-       "name": "Flat objects",
-       "label": "Flat objects",
-       "price": 995,
-       "extras": [
+       "item": "Small engraving",
+       "choices": [
         {
-         "name": "Extra word",
-         "price": 100,
-         "each": true
+         "name": "1-5 words",
+         "label": "Small engraving – 1-5 words",
+         "price": 1295,
+         "extras": [
+          {
+           "name": "New plaque",
+           "price": 500,
+           "each": true
+          }
+         ]
+        },
+        {
+         "name": "6-10 words",
+         "label": "Small engraving – 6-10 words",
+         "price": 1495,
+         "extras": [
+          {
+           "name": "New plaque",
+           "price": 500,
+           "each": true
+          }
+         ]
+        },
+        {
+         "name": "Over 10 words",
+         "label": "Small engraving – Over 10 words",
+         "price": 1995,
+         "extras": [
+          {
+           "name": "New plaque",
+           "price": 500,
+           "each": true
+          }
+         ]
         }
        ]
       },
@@ -1768,6 +1796,13 @@
      ]
     },
     {
+     "item": "House signs",
+     "name": "House signs",
+     "label": "House sign",
+     "price": 0,
+     "from": true
+    },
+    {
      "item": "Misc",
      "name": "Misc",
      "label": "Engraving misc",
@@ -1783,15 +1818,117 @@
      "item": "Battery",
      "name": "Battery",
      "label": "Watch battery",
-     "price": 895,
-     "from": true
+     "choices": [
+      {
+       "name": "Standard",
+       "label": "Watch battery – Standard",
+       "price": 995,
+       "extras": [
+        {
+         "name": "Reseal in house",
+         "price": 1000,
+         "each": false
+        },
+        {
+         "name": "Reseal sent away",
+         "price": 5000,
+         "each": false
+        }
+       ]
+      },
+      {
+       "name": "Premium",
+       "label": "Watch battery – Premium",
+       "price": 1495,
+       "extras": [
+        {
+         "name": "Reseal in house",
+         "price": 1000,
+         "each": false
+        },
+        {
+         "name": "Reseal sent away",
+         "price": 5000,
+         "each": false
+        }
+       ]
+      },
+      {
+       "name": "Prestige",
+       "label": "Watch battery – Prestige",
+       "price": 2495,
+       "extras": [
+        {
+         "name": "Reseal in house",
+         "price": 1000,
+         "each": false
+        },
+        {
+         "name": "Reseal sent away",
+         "price": 5000,
+         "each": false
+        }
+       ]
+      }
+     ]
     },
     {
      "item": "Long life battery",
      "name": "Long life battery",
      "label": "Long life watch battery",
-     "price": 1295,
-     "from": true
+     "choices": [
+      {
+       "name": "Standard",
+       "label": "Long life watch battery – Standard",
+       "price": 1395,
+       "extras": [
+        {
+         "name": "Reseal in house",
+         "price": 1000,
+         "each": false
+        },
+        {
+         "name": "Reseal sent away",
+         "price": 5000,
+         "each": false
+        }
+       ]
+      },
+      {
+       "name": "Premium",
+       "label": "Long life watch battery – Premium",
+       "price": 1995,
+       "extras": [
+        {
+         "name": "Reseal in house",
+         "price": 1000,
+         "each": false
+        },
+        {
+         "name": "Reseal sent away",
+         "price": 5000,
+         "each": false
+        }
+       ]
+      },
+      {
+       "name": "Prestige",
+       "label": "Long life watch battery – Prestige",
+       "price": 2995,
+       "extras": [
+        {
+         "name": "Reseal in house",
+         "price": 1000,
+         "each": false
+        },
+        {
+         "name": "Reseal sent away",
+         "price": 5000,
+         "each": false
+        }
+       ]
+      }
+     ]
     },
     {
      "item": "Repair",
