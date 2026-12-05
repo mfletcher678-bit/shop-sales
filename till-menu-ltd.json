@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-05T10:27:09+00:00",
+ "generated": "2026-12-05T10:41:38+00:00",
  "departments": [
   {
    "group": "Shoe Repair",
@@ -1654,49 +1654,49 @@
    "group": "Engraving",
    "nodes": [
     {
-     "group": "Engraving",
-     "nodes": [
+     "item": "Small engraving",
+     "choices": [
       {
-       "item": "Small engraving",
-       "choices": [
+       "name": "1-5 words",
+       "label": "Small engraving – 1-5 words",
+       "price": 1295,
+       "extras": [
         {
-         "name": "1-5 words",
-         "label": "Small engraving – 1-5 words",
-         "price": 1295,
-         "extras": [
-          {
-           "name": "New plaque",
-           "price": 500,
-           "each": true
-          }
-         ]
-        },
-        {
-         "name": "6-10 words",
-         "label": "Small engraving – 6-10 words",
-         "price": 1495,
-         "extras": [
-          {
-           "name": "New plaque",
-           "price": 500,
-           "each": true
-          }
-         ]
-        },
-        {
-         "name": "Over 10 words",
-         "label": "Small engraving – Over 10 words",
-         "price": 1995,
-         "extras": [
-          {
-           "name": "New plaque",
-           "price": 500,
-           "each": true
-          }
-         ]
+         "name": "New plaque",
+         "price": 500,
+         "each": true
         }
        ]
       },
+      {
+       "name": "6-10 words",
+       "label": "Small engraving – 6-10 words",
+       "price": 1495,
+       "extras": [
+        {
+         "name": "New plaque",
+         "price": 500,
+         "each": true
+        }
+       ]
+      },
+      {
+       "name": "11+ words",
+       "label": "Small engraving – 11+ words",
+       "price": 1995,
+       "extras": [
+        {
+         "name": "New plaque",
+         "price": 500,
+         "each": true
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "group": "Engraving",
+     "nodes": [
       {
        "item": "Rotary objects",
        "name": "Rotary objects",
@@ -1776,22 +1776,17 @@
      ]
     },
     {
-     "group": "Pet tags",
-     "nodes": [
+     "item": "Pet tags",
+     "choices": [
       {
-       "item": "Pet tags",
-       "choices": [
-        {
-         "name": "1 tag",
-         "label": "Pet tags – 1 tag",
-         "price": 1000
-        },
-        {
-         "name": "2 tags",
-         "label": "Pet tags – 2 tags",
-         "price": 1500
-        }
-       ]
+       "name": "1 tag",
+       "label": "Pet tags – 1 tag",
+       "price": 1000
+      },
+      {
+       "name": "2 tags",
+       "label": "Pet tags – 2 tags",
+       "price": 1500
       }
      ]
     },
@@ -1815,9 +1810,7 @@
    "group": "Watches",
    "nodes": [
     {
-     "item": "Battery",
-     "name": "Battery",
-     "label": "Watch battery",
+     "item": "Watch battery",
      "choices": [
       {
        "name": "Standard",
@@ -1873,9 +1866,7 @@
      ]
     },
     {
-     "item": "Long life battery",
-     "name": "Long life battery",
-     "label": "Long life watch battery",
+     "item": "Long life watch battery",
      "choices": [
       {
        "name": "Standard",
