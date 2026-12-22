@@ -135,7 +135,7 @@
     background: var(--navy); color: #fff; font: inherit; font-weight: 600;
   }
   .error { color: var(--danger); margin-top: 12px; min-height: 1.4em; }
-  .modes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 12px; }
+  .modes { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-bottom: 12px; }
   .modes button {
     border: none; border-radius: 10px; padding: 10px 0; font: inherit; font-weight: 600;
     background: var(--card); color: var(--ink);
@@ -194,6 +194,7 @@
     <button data-mode="range">Range</button>
     <button data-mode="month">Month</button>
     <button data-mode="year">Year</button>
+    <button data-mode="cash">Cash</button>
   </div>
 
   <div class="daynav" id="dayControls">
@@ -250,6 +251,17 @@
     <div class="card">
       <h2 id="pListTitle">Each day</h2>
       <div id="pList"></div>
+    </div>
+  </section>
+
+  <section id="cashView" hidden>
+    <div class="card">
+      <h2>Cash in the back</h2>
+      <div id="backNow"></div>
+    </div>
+    <div class="card">
+      <h2>Taken to the bank</h2>
+      <div id="bankings"></div>
     </div>
   </section>
 
@@ -578,7 +590,10 @@
       live.classList.remove("flash");
       void live.offsetWidth;
       live.classList.add("flash");
-      if (mode === "day") {
+      if (mode === "cash") {
+        clearTimeout(reloadTimer);
+        reloadTimer = setTimeout(loadCash, 800);
+      } else if (mode === "day") {
         if (sameDay(day, startOfDay(new Date()))) scheduleLoad();
       } else if (Date.now() < periodBounds().to.getTime()) {
         // A period that includes today: refresh its totals.
@@ -587,7 +602,7 @@
       }
     };
     channel = db.channel("sales-live");
-    for (const table of ["sales", "drawer_events", "day_closes"]) {
+    for (const table of ["sales", "drawer_events", "day_closes", "cash_bankings"]) {
       channel.on("postgres_changes", { event: "*", schema: "public", table }, changed);
     }
     channel.subscribe((status) => setLive(status === "SUBSCRIBED", status === "SUBSCRIBED" ? "Live" : "Reconnecting"));
@@ -613,7 +628,7 @@
     $("shopName").textContent = chosen.title;
     document.title = chosen.title;
     for (const b of $("shops").querySelectorAll("button")) b.classList.toggle("on", b.dataset.key === chosen.key);
-    if (!$("app").hidden) { if (mode === "day") load(); else loadPeriod(); }
+    if (!$("app").hidden) refresh();
   }
 
   async function loadShops() {
@@ -858,6 +873,85 @@
     }
   }
 
+  // ---- Cash in the back ------------------------------------------------------------------
+  // Each closed day's "To bank" (counted over the float) goes in the back, and adds up until it's
+  // collected, counted and taken to the bank at the till. Counted from the new year. Worked out
+  // here the same way the till does: a day belongs to the banking period its first close fell in,
+  // and counts with its latest close.
+  const CASH_FROM = "2027-01-01";
+  const bankDay = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short" });
+
+  async function loadCash() {
+    try {
+      const { data: bankings, error: e1 } = await forShop(db.from("cash_bankings")
+        .select("id, shop_id, banked_at, expected_pence, counted_pence, taken_pence, first_day, last_day, day_count"))
+        .order("banked_at", { ascending: false })
+        .limit(300);
+      if (e1) throw e1;
+      // Only the closes since each shop's last banking matter (the day before, to be safe).
+      const lastByShop = new Map();
+      for (const b of bankings) if (!lastByShop.has(b.shop_id)) lastByShop.set(b.shop_id, b);
+      const ids = shopIds ?? [...new Set([...shopNamesById.keys(), ...lastByShop.keys()])];
+      const starts = ids.map((id) => lastByShop.has(id) ? isoDate(addDays(new Date(lastByShop.get(id).banked_at), -1)) : CASH_FROM);
+      const earliest = starts.reduce((a, b) => (b < a ? b : a), starts[0] ?? CASH_FROM);
+      const since = earliest < CASH_FROM ? CASH_FROM : earliest;
+      const { data: closes, error: e2 } = await forShop(db.from("day_closes")
+        .select("shop_id, day, closed_at, float_pence, counted_cash_pence"))
+        .gte("day", since)
+        .order("closed_at");
+      if (e2) throw e2;
+      renderCash(ids, closes, bankings, lastByShop);
+    } catch (e) {
+      $("backNow").innerHTML = `<div class="empty">Couldn't load: ${escapeHtml(e.message)}</div>`;
+    }
+  }
+
+  function backFor(shopId, closes, last) {
+    const since = last ? new Date(last.banked_at).getTime() : -Infinity;
+    const byDay = new Map();
+    for (const c of closes) {
+      if (c.shop_id !== shopId || c.day < CASH_FROM) continue;
+      const t = new Date(c.closed_at).getTime();
+      const d = byDay.get(c.day) ?? { first: t, latest: c, latestAt: t };
+      if (t < d.first) d.first = t;
+      if (t >= d.latestAt) { d.latest = c; d.latestAt = t; }
+      byDay.set(c.day, d);
+    }
+    const days = [...byDay].filter(([, d]) => d.first > since).sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([day, d]) => ({ day, pence: Math.max(0, d.latest.counted_cash_pence - d.latest.float_pence) }));
+    const left = last ? last.counted_pence - last.taken_pence : 0;
+    return { days, left, pence: left + days.reduce((t, d) => t + d.pence, 0) };
+  }
+
+  function renderCash(ids, closes, bankings, lastByShop) {
+    const multi = ids.length > 1;
+    const name = (id) => shortName(shopNamesById.get(id) ?? "");
+    let html = "";
+    if (isoDate(new Date()) < CASH_FROM) html += `<div class="muted" style="margin-bottom:8px">Starts counting on Friday 1 January 2027: from then each closed day's cash adds up here until it's taken to the bank (Today › Bank it on the till).</div>`;
+    let total = 0;
+    for (const id of ids) {
+      const last = lastByShop.get(id);
+      const b = backFor(id, closes, last);
+      total += b.pence;
+      const when = last ? `since banking on ${bankDay.format(new Date(last.banked_at))}` : "since 1 Jan";
+      html += `<div class="close-row"><span>${multi ? `<b>${escapeHtml(name(id))}</b> ` : ""}<span class="muted">${b.days.length} day${b.days.length === 1 ? "" : "s"} ${when}${b.left ? ` (+ ${pounds(b.left)} left then)` : ""}</span></span><span><b>${pounds(b.pence)}</b></span></div>`;
+    }
+    if (multi) html += `<div class="close-row" style="border-top:1px solid var(--line);margin-top:6px;padding-top:8px"><span><b>All</b></span><span><b>${pounds(total)}</b></span></div>`;
+    $("backNow").innerHTML = html || `<div class="empty">No shops</div>`;
+
+    const dayRange = (b) => !b.first_day ? "no days closed" : b.first_day === b.last_day ? bankDay.format(parseDate(b.first_day))
+      : `${bankDay.format(parseDate(b.first_day))} – ${bankDay.format(parseDate(b.last_day))}, ${b.day_count} days`;
+    $("bankings").innerHTML = bankings.length ? bankings.map((b) => `
+      <div style="padding:10px 0;border-top:1px solid var(--line)">
+        <div><b>${bankDay.format(new Date(b.banked_at))} ${clock.format(new Date(b.banked_at))}</b>${multi ? ` · ${escapeHtml(name(b.shop_id))}` : ""} <span class="muted">(${dayRange(b)})</span></div>
+        <div class="close-row"><span>Should have been</span><span>${pounds(b.expected_pence)}</span></div>
+        <div class="close-row"><span>Counted</span><span>${pounds(b.counted_pence)}</span></div>
+        <div class="close-row"><span>Count</span>${verdict(b.counted_pence - b.expected_pence)}</div>
+        <div class="close-row"><span><b>Taken to the bank</b></span><span><b>${pounds(b.taken_pence)}</b></span></div>
+        ${b.counted_pence !== b.taken_pence ? `<div class="close-row muted"><span>Left in the back</span><span>${pounds(b.counted_pence - b.taken_pence)}</span></div>` : ""}
+      </div>`).join("") : `<div class="empty">Nothing taken to the bank yet</div>`;
+  }
+
   function setMode(next) {
     mode = next;
     for (const b of $("modes").querySelectorAll("button")) b.classList.toggle("on", b.dataset.mode === mode);
@@ -867,8 +961,14 @@
     $("rangeControls").hidden = mode !== "range";
     $("monthControls").hidden = mode !== "month";
     $("yearControls").hidden = mode !== "year";
-    $("periodView").hidden = mode === "day";
-    if (mode === "day") load(); else loadPeriod();
+    $("periodView").hidden = mode === "day" || mode === "cash";
+    $("cashView").hidden = mode !== "cash";
+    refresh();
+  }
+
+  /** Loads whatever the chosen mode shows. */
+  function refresh() {
+    if (mode === "day") load(); else if (mode === "cash") loadCash(); else loadPeriod();
   }
 
   for (const b of $("modes").querySelectorAll("button")) b.onclick = () => setMode(b.dataset.mode);
@@ -927,7 +1027,8 @@
   };
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible" || $("app").hidden) return;
-    if (mode === "day") { catchUp(); load(); } else loadPeriod();
+    if (mode === "day") catchUp();
+    refresh();
   });
   setInterval(catchUp, 60_000);
 
