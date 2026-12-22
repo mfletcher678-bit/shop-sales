@@ -196,6 +196,10 @@ const activePeople = (d = TODAY) => S.people.filter((p) => employedOn(p, d));
 /** Still here at some point in `year` (leavers stay on that year's holiday list to show what's owed). */
 const hereInYear = (p, year) => p.active && !(p.left_on && p.left_on < `${year}-01-01`);
 const closureOn = (d) => S.closures.find((c) => c.day === d);
+/** Shop still trading on day `d`: on the list, and not past its last day (last_day) if it has closed for good. */
+const placeOpenOn = (pl, d = TODAY) => !!pl && pl.active && !(pl.last_day && pl.last_day < d);
+/** Shops trading on any day of the week starting `week` (a shop that shuts mid-week still shows that week). */
+const placesInWeek = (week) => S.places.filter((pl) => placeOpenOn(pl, week));
 const placeClass = (pl) => "p" + (Math.max(0, S.places.indexOf(pl)) % 6);
 const shortName = (name) => (name.length > 6 ? name.slice(0, 5) + "." : name);
 
@@ -355,7 +359,7 @@ function supaApi() {
       if (email) must(await db.from("rota_logins").upsert({ person_id: personId, email }));
       else must(await db.from("rota_logins").delete().eq("person_id", personId));
     },
-    async savePlace(p) { must(await db.from("rota_places").update({ needs_cover: p.needs_cover }).eq("id", p.id)); },
+    async savePlace({ id, ...fields }) { must(await db.from("rota_places").update(fields).eq("id", id)); }, // needs_cover and/or last_day
     async addClosures(rows) { must(await db.from("rota_closures").upsert(rows)); },
     async deleteClosure(day) { must(await db.from("rota_closures").delete().eq("day", day)); },
     async addExtra(row) { must(await db.from("rota_extra_days").insert(row)); },
@@ -375,6 +379,7 @@ function demoApi(as) {
     P("Lewis", "Newland Shoe Repairs", 5, 15, 4), P("Mike", "Sole trader (Scarborough)", 2, 6, 3, { started_on: `${TODAY.slice(0, 4)}-05-15` }), P("Tony", "Sole trader (Scarborough)", 5, 15, 3),
   ];
   const wk = monday(TODAY), prev = addDays(wk, -7);
+  places[3].last_day = addDays(wk, 12); // Scarborough closes for good at the end of next week
   const shifts = [];
   const pattern = { Ross: [0, 0, 0, 0, 0, null], Kyle: [1, 1, 2, null, 1, 0], Jamie: [2, 2, null, 1, 2, 2], Ady: [null, null, 1, null, null, 1],
     Lewis: [4, 4, 4, 4, 4, null], Mike: [3, null, null, 3, null, null], Tony: [null, 3, 3, 3, 3, 3], Owner: [4, null, 4, null, 4, null] };
@@ -513,7 +518,7 @@ function weekWarnings(days) {
   for (const d of days) {
     const list = [];
     if (closureOn(d)) { warn[d] = list; continue; }
-    for (const pl of S.places.filter((x) => x.active && x.needs_cover)) {
+    for (const pl of S.places.filter((x) => placeOpenOn(x, d) && x.needs_cover)) {
       if (!S.shifts.some((s) => s.day === d && s.place_id === pl.id)) list.push(`<span class="chip gap">No one in ${esc(shortName(pl.name))}</span>`);
     }
     for (const p of activePeople(d)) {
@@ -579,7 +584,7 @@ function renderRota() {
     html += `</tr>`;
   }
   html += `</tbody></table></div>`;
-  html += `<div class="legend muted">${S.places.filter((p) => p.active).map((pl) => `<span class="chip ${placeClass(pl)}">${esc(shortName(pl.name))}</span>${esc(pl.name)}`).join(" &nbsp; ")}
+  html += `<div class="legend muted">${placesInWeek(S.week).map((pl) => `<span class="chip ${placeClass(pl)}">${esc(shortName(pl.name))}</span>${esc(pl.name)}`).join(" &nbsp; ")}
     &nbsp; <span class="chip rest">Day off</span> &nbsp; <span class="chip hol">Holiday</span> &nbsp; <span class="chip req">Hol?</span> waiting</div>`;
   if (admin) html += `<div class="row" style="margin-top:12px"><button class="btn ghost" id="copyWeek">Copy last week into empty boxes</button></div>`;
   $("app").innerHTML = html;
@@ -657,7 +662,7 @@ function editCell(p, d) {
   // One shop a day: tap where they are and it's saved. Day off and Holiday book it in the calendar too.
   openSheet(`
     <h2>${esc(p.name)} · ${dayLabel(d)}</h2>${note}
-    <div class="choices">${S.places.filter((x) => x.active).map((pl) => `<button class="choice ${placeClass(pl)} ${current.includes(pl.id) ? "on" : ""}" data-place="${pl.id}">${esc(pl.name)}</button>`).join("")}
+    <div class="choices">${S.places.filter((x) => placeOpenOn(x, d) || current.includes(x.id)).map((pl) => `<button class="choice ${placeClass(pl)} ${current.includes(pl.id) ? "on" : ""}" data-place="${pl.id}">${esc(pl.name)}</button>`).join("")}
       <button class="choice off ${booked?.kind === "rest" ? "on" : ""}" data-book="rest">Day off</button>
       <button class="choice hol ${booked?.kind === "holiday" ? "on" : ""}" data-book="holiday">Holiday</button></div>
     <div class="row" style="margin-top:12px">${current.length || booked ? `<button class="btn danger" id="clearCell">Clear</button>` : ""}<span class="spacer"></span><button class="btn ghost" data-close>Cancel</button></div>`);
@@ -690,7 +695,7 @@ async function copyLastWeek() {
   for (const s of S.shifts.filter((s) => s.day >= prev && s.day < S.week)) {
     const day = addDays(s.day, 7);
     const p = person(s.person_id);
-    if (!employedOn(p, day) || closureOn(day)) continue;
+    if (!employedOn(p, day) || closureOn(day) || !placeOpenOn(place(s.place_id), day)) continue; // not into a shop that's shut for good
     if (rests.some((r) => r.person_id === s.person_id && r.day === day)) continue;
     if (S.shifts.some((x) => x.person_id === s.person_id && x.day === day)) continue; // keep what's already there
     if (leaveOn(s.person_id, day).some((l) => l.status === "approved")) continue;
@@ -1239,8 +1244,10 @@ function renderPeople() {
       <div class="muted small">${esc(p.employer)} · ${num(p.days_per_week)} days a week${p.tracks_holiday ? ` · ${num(p.chosen_days)} days to choose` : " · holiday not tracked"}${p.home_place_id ? ` · ${esc(place(p.home_place_id)?.name)}` : ""}</div>
       <div class="small">${p.user_id ? `<span style="color:var(--ok)">Signed in ✓</span>` : loginOf(p) ? `<span class="muted">Login: ${esc(loginOf(p))} (not signed in yet)</span>` : `<span class="muted">No login yet</span>`}</div></div><span class="spacer"></span><span class="muted">›</span></li>`).join("")}</ul></div>`;
 
-  html += `<div class="card"><h2>Places</h2>${S.places.map((pl) => `<label class="check"><input type="checkbox" data-cover="${pl.id}" ${pl.needs_cover ? "checked" : ""}> <span class="chip ${placeClass(pl)}">${esc(shortName(pl.name))}</span> ${esc(pl.name)} needs someone every open day</label>`).join("")}
-    <p class="muted small">Ticked places show "No one in…" on the rota when a day's empty.</p></div>`;
+  html += `<div class="card"><h2>Places</h2>${S.places.map((pl) => `<div class="row" style="gap:4px 10px">
+      <label class="check" style="flex:1 1 280px"><input type="checkbox" data-cover="${pl.id}" ${pl.needs_cover ? "checked" : ""}> <span class="chip ${placeClass(pl)}">${esc(shortName(pl.name))}</span> ${esc(pl.name)}${placeOpenOn(pl) ? " needs someone every open day" : ` <span class="muted small">(closed after ${fmt(pl.last_day, { day: "numeric", month: "short", year: "numeric" })})</span>`}</label>
+      <label class="small" style="margin:0;display:flex;align-items:center;gap:6px">Last day open <input type="date" data-lastday="${pl.id}" value="${pl.last_day ?? ""}" style="width:auto;padding:6px 8px"></label></div>`).join("")}
+    <p class="muted small">Ticked places show "No one in…" on the rota when a day's empty. A shop closing for good: set its last day open and it drops off the rota from the week after; the weeks before keep it.</p></div>`;
 
   const yc = S.closures.filter((c) => c.day.startsWith(String(y)));
   html += `<div class="card"><div class="weeknav" style="margin:0 0 6px"><button id="prevYear" aria-label="Previous year">‹</button><div class="label">Days off for everyone in ${y}<small>Bank holidays and closures</small></div><button id="nextYear" aria-label="Next year">›</button></div>
@@ -1258,6 +1265,12 @@ function renderPeople() {
   $("app").querySelectorAll("[data-cover]").forEach((cb) => (cb.onchange = async () => {
     const pl = place(cb.dataset.cover);
     try { await api.savePlace({ id: pl.id, needs_cover: cb.checked }); pl.needs_cover = cb.checked; } catch (e) { alert(e.message); cb.checked = !cb.checked; }
+  }));
+  $("app").querySelectorAll("[data-lastday]").forEach((inp) => (inp.onchange = async () => {
+    const pl = place(inp.dataset.lastday);
+    const day = inp.value || null;
+    if (day && !confirm(`${pl.name}'s last day open: ${dayLabel(day)}? It won't be on the rota after that week. Shifts already booked there stay until you clear them.`)) { inp.value = pl.last_day ?? ""; return; }
+    try { await api.savePlace({ id: pl.id, last_day: day }); pl.last_day = day; render(); } catch (e) { alert(e.message); inp.value = pl.last_day ?? ""; }
   }));
   $("prevYear").onclick = () => { S.year--; render(); };
   $("nextYear").onclick = () => { S.year++; render(); };
@@ -1309,7 +1322,7 @@ function personSheet(p) {
       <div><label>Holiday days to choose</label><input type="number" id="pChosen" min="0" step="0.5" value="${num(p.chosen_days)}"></div></div>
     <label>Started (for a part year's holiday)</label><input type="date" id="pStart" value="${p.started_on ?? ""}">
     <label>Last day at work (if they're leaving)</label><input type="date" id="pLeft" value="${p.left_on ?? ""}">
-    <label>Usual shop</label><select id="pHome"><option value="">Moves around</option>${S.places.map((pl) => `<option value="${pl.id}" ${pl.id === p.home_place_id ? "selected" : ""}>${esc(pl.name)}</option>`).join("")}</select>
+    <label>Usual shop</label><select id="pHome"><option value="">Moves around</option>${S.places.filter((pl) => placeOpenOn(pl) || pl.id === p.home_place_id).map((pl) => `<option value="${pl.id}" ${pl.id === p.home_place_id ? "selected" : ""}>${esc(pl.name)}</option>`).join("")}</select>
     <label>Login email</label><input id="pEmail" type="email" value="${esc(email)}" placeholder="Leave empty for no login">
     <label class="check"><input type="checkbox" id="pTrack" ${p.tracks_holiday ? "checked" : ""}> Track their holiday</label>
     <label class="check"><input type="checkbox" id="pAdmin" ${p.is_admin ? "checked" : ""}> Manager (builds rotas, approves holidays)</label>
